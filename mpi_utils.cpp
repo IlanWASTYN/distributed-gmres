@@ -54,16 +54,15 @@ namespace hpc
         }
     }
 
-    vector collect(const vector &v)
+    vector collect(const vector &v) // Rassemble le vecteur distribué en un vecteur complet sur le proc 0
     {
-        vector full(v.get_global_size());
-        if (mpi_rank() != 0)
+        vector full(v.get_global_size()); 
+        if (mpi_rank() != 0) 
             std::copy(v.get_data() + 1, v.get_data() + 1 + v.get_local_size(), full.get_data() + 1);
-        procs2master(full);
+        procs2master(full); 
         return full;
     }
 
-    // Préparation de vecteur pour multiplication
     void prepare(vector &v)
     {
         int size = mpi_size();
@@ -75,15 +74,36 @@ namespace hpc
         const int off = 1;
         double *d = v.get_data();
 
-        const int gauche = (rank > 1) ? rank - 1 : MPI_PROC_NULL;        // On récupère le rang voisin à gauche
-        const int droite = (rank < size - 1) ? rank + 1 : MPI_PROC_NULL; // Le rang voisin à droite
+        int gauche; // On récupère le rang voisin à gauche
+        if (rank > 1)
+            gauche = rank - 1;
+        else
+            gauche = MPI_PROC_NULL;
+
+        int droite; // Le rang voisin à droite
+        if (rank < size - 1)
+            droite = rank + 1;
+        else
+            droite = MPI_PROC_NULL;
+
+        double *recv_droite;
+        if (droite != MPI_PROC_NULL)
+            recv_droite = &d[off + ls];
+        else
+            recv_droite = &d[off];
+
+        double *recv_gauche;
+        if (gauche != MPI_PROC_NULL)
+            recv_gauche = &d[off - 1];
+        else
+            recv_gauche = &d[off];
 
         MPI_Sendrecv(&d[off], 1, MPI_DOUBLE, gauche, 0,
-                     (droite != MPI_PROC_NULL) ? &d[off + ls] : &d[off], 1, MPI_DOUBLE, droite, 0,
+                     recv_droite, 1, MPI_DOUBLE, droite, 0,
                      MPI_COMM_WORLD, MPI_STATUS_IGNORE); // On envoie le premier élément d[off] à gauche, et on range la valeur à droite dans d[off + ls]
 
         MPI_Sendrecv(&d[off + ls - 1], 1, MPI_DOUBLE, droite, 1,
-                     (gauche != MPI_PROC_NULL) ? &d[off - 1] : &d[off], 1, MPI_DOUBLE, gauche, 1,
+                     recv_gauche, 1, MPI_DOUBLE, gauche, 1,
                      MPI_COMM_WORLD, MPI_STATUS_IGNORE); // Envoie le dernier éléments d[off + ls - 1] à droite, et range la valeur à gauche dans d[off - 1]
 
         // Exemple, 1 2 3 4 5 6 deviendra, sur 3 workers, 1 2 3 0 0 0 sur le 1, 0 2 3 4 5 0 sur le 2, et 0 0 0 4 5 6 sur le 3

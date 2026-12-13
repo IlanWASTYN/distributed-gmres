@@ -44,7 +44,12 @@ namespace hpc
 
         this->global_size = global_size;             // Récupère la taille globale sur chaque proc
         this->local_size = global_size / (size - 1); // Récupère la  taille locale sur chaque proc, définie comme taille globale / (nb_procs -1)
-        this->data_size = (rank == 0) ? (master_copy ? global_size : 0) : local_size + 2;
+        if (rank != 0) // Donne local_size + 2 pour les procs workers, et global_size pour le proc master si master_copy = true, sinon 0
+            this->data_size = local_size + 2;
+        else if (master_copy)
+            this->data_size = global_size;
+        else
+            this->data_size = 0;
         this->data = new double[data_size]{}; // Alloue data avec global_size éléments pour chaque proc
     }
 
@@ -52,8 +57,8 @@ namespace hpc
     vector::~vector()
     {
         delete[] this->data; // Supprime les données du vecteur sur chaque proc
-        global_size = 0;     // Supprime la taille globale sur chaque proc
-        local_size = 0;      // Supprime la taille globale  sur chaque proc
+        global_size = 0; // Supprime la taille globale sur chaque proc
+        local_size = 0;  // Supprime la taille locale  sur chaque proc
     }
 
     // Copie format A(B)
@@ -74,7 +79,7 @@ namespace hpc
         {
             const int n = other.data_size;
             double *tmp = new double[n];
-#pragma omp parallel for
+            #pragma omp parallel for
             for (int i = 0; i < n; i++)
                 tmp[i] = other.data[i];
             delete[] data;
@@ -92,7 +97,7 @@ namespace hpc
         verifier_tailles(*this, v, "l'addition"); // Checke si les tailles sont compatibles
         if (hpc::mpi_rank() != 0)                 // On effectue les calculs sur les workers
         {
-#pragma omp parallel for
+            #pragma omp parallel for
             for (int i = 1; i <= local_size; i++)
                 data[i] += v.data[i]; // La somme est effectuée sur local_size élements dans les procs workers
         }
@@ -244,7 +249,12 @@ namespace hpc
         {
             std::ostringstream oss;
             const int n = v.get_data_size();
-            oss << "[rang " << rank << "] " << titre << " (" << ((rank == 0) ? "n_global" : "n_local") << " = " << n << ") :\n";
+            const char *nom_taille;
+            if (rank == 0)
+                nom_taille = "n_global";
+            else
+                nom_taille = "n_local";
+            oss << "[rang " << rank << "] " << titre << " (" << nom_taille << " = " << n << ") :\n";
             for (int i = 0; i < n; i++)
                 oss << v[i] << " ";
             oss << "\n";
